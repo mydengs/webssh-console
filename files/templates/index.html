@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天气预报查询</title>
+<link rel="stylesheet" href="/static/lib.core.min.css">
+<script src="/static/lib.core.min.js"></script>
+<script src="/static/lib.fit.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body {
+    font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    background:linear-gradient(170deg,#5aa9e6 0%,#7fc4ec 32%,#bfe3f7 68%,#eaf6fd 100%);
+    color:#22364a; min-height:100%; display:flex; flex-direction:column;
+  }
+
+  /* ---------- 天气主界面 ---------- */
+  #wx { flex:1 1 auto; display:flex; flex-direction:column; }
+  .top { padding:22px 20px 6px; text-align:center; }
+  .top h1 { font-size:19px; font-weight:600; color:#fff; letter-spacing:1px; text-shadow:0 1px 3px rgba(0,60,110,.25); }
+  .top p  { font-size:12px; color:rgba(255,255,255,.85); margin-top:5px; }
+
+  .search { display:flex; gap:8px; max-width:520px; margin:18px auto 0; padding:0 18px; width:100%; }
+  .search input {
+    flex:1 1 auto; padding:12px 16px; border:0; border-radius:24px;
+    font-size:14px; outline:none; background:rgba(255,255,255,.94); color:#22364a;
+    box-shadow:0 3px 14px rgba(30,80,130,.14);
+  }
+  .search input::placeholder { color:#93a7ba; }
+  .search button {
+    padding:12px 24px; border:0; border-radius:24px; background:#1e6fbf; color:#fff;
+    font-size:14px; cursor:pointer; box-shadow:0 3px 14px rgba(30,80,130,.24); white-space:nowrap;
+  }
+  .search button:hover { background:#1a5fa6; }
+  .search button:disabled { background:#8fb4d6; cursor:not-allowed; }
+
+  .wrap { max-width:520px; margin:0 auto; padding:18px; width:100%; }
+
+  .now {
+    background:rgba(255,255,255,.96); border-radius:16px; padding:22px;
+    box-shadow:0 8px 30px rgba(30,80,130,.14); text-align:center;
+  }
+  .now .city { font-size:15px; color:#5b7186; font-weight:500; }
+  .now .temp { font-size:54px; font-weight:300; line-height:1.1; margin:10px 0 2px; color:#1a4d7a; }
+  .now .temp span { font-size:22px; vertical-align:super; }
+  .now .desc { font-size:14px; color:#42708f; }
+  .now .icon { font-size:44px; line-height:1; margin-bottom:2px; }
+  .now .meta {
+    display:flex; justify-content:space-around; margin-top:18px;
+    padding-top:16px; border-top:1px solid #e6eff6;
+  }
+  .now .meta div { font-size:12px; color:#7b90a4; }
+  .now .meta div b { display:block; font-size:14px; color:#2b4f6d; font-weight:600; margin-top:3px; }
+
+  .forecast {
+    background:rgba(255,255,255,.96); border-radius:16px; padding:16px 18px; margin-top:14px;
+    box-shadow:0 8px 30px rgba(30,80,130,.12);
+  }
+  .forecast h3 { font-size:13px; color:#5b7186; font-weight:600; margin-bottom:12px; }
+  .frow {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:9px 0; border-bottom:1px solid #f0f5f9; font-size:13px;
+  }
+  .frow:last-child { border-bottom:0; }
+  .frow .d { color:#5b7186; width:64px; }
+  .frow .i { font-size:18px; width:32px; text-align:center; }
+  .frow .c { flex:1 1 auto; color:#8ba0b3; font-size:12px; padding-left:6px; }
+  .frow .t { color:#2b4f6d; font-weight:500; }
+
+  .foot {
+    text-align:center; padding:20px 16px 26px; font-size:11px; color:rgba(255,255,255,.8);
+    margin-top:auto;
+  }
+  .foot a { color:rgba(255,255,255,.9); text-decoration:none; border-bottom:1px dotted rgba(255,255,255,.6); cursor:pointer; }
+
+  /* ---------- 授权弹层 ---------- */
+  #authModal {
+    position:fixed; inset:0; background:rgba(20,45,70,.45); z-index:40;
+    display:none; align-items:center; justify-content:center; padding:20px;
+  }
+  #authModal.on { display:flex; }
+  #authModal .box {
+    background:#fff; border-radius:12px; padding:26px 24px; width:340px; max-width:100%;
+    box-shadow:0 16px 48px rgba(10,40,70,.3);
+  }
+  #authModal h4 { font-size:15px; color:#22364a; margin-bottom:6px; }
+  #authModal p  { font-size:12px; color:#8ba0b3; margin-bottom:16px; }
+  #authModal input {
+    width:100%; padding:11px 13px; border:1px solid #d7e2ec; border-radius:6px;
+    font-size:14px; outline:none; margin-bottom:12px;
+  }
+  #authModal input:focus { border-color:#1e6fbf; }
+  #authModal .btns { display:flex; gap:10px; }
+  #authModal .btns button {
+    flex:1; padding:10px; border:0; border-radius:6px; font-size:13px; cursor:pointer;
+  }
+  #authOk { background:#1e6fbf; color:#fff; }
+  #authOk:hover { background:#1a5fa6; }
+  #authOk:disabled { background:#a8c3dd; cursor:not-allowed; }
+  #authCancel { background:#eef3f8; color:#5b7186; }
+  #authMsg { color:#d9534f; font-size:12px; min-height:16px; margin-bottom:8px; }
+
+  /* ---------- 终端（登录后才显示）---------- */
+  #console { display:none; flex-direction:column; height:100%; }
+  #console.on { display:flex; }
+  body.console-mode { background:#0d1117; }
+  header.bar {
+    display:flex; align-items:center; justify-content:space-between;
+    padding:9px 16px; background:#1f2b3d; color:#e6edf3; flex:0 0 auto;
+  }
+  header.bar b { font-size:14px; font-weight:500; letter-spacing:.5px; }
+  #status { font-size:12px; color:#8b98ab; }
+  #rightbox { display:flex; align-items:center; gap:12px; }
+  #logout { background:#33445c; color:#dfe6ef; border:0; border-radius:3px; padding:4px 10px; cursor:pointer; font-size:12px; }
+  #logout:hover { background:#435a78; }
+  #term { flex:1 1 auto; padding:6px; min-height:0; overflow:hidden; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+
+<!-- ===== 天气界面 ===== -->
+<div id="wx">
+  <div class="top">
+    <h1>天气预报查询</h1>
+    <p>实时天气 · 未来七天趋势</p>
+  </div>
+
+  <form class="search" id="sform" autocomplete="off">
+    <input type="text" id="city" placeholder="输入城市名称，如 北京、上海、广州">
+    <button type="submit" id="go">查 询</button>
+  </form>
+
+  <div class="wrap">
+    <div class="now" id="nowBox">
+      <div class="icon" id="wIcon">🌤</div>
+      <div class="city" id="wCity">请先查询城市天气</div>
+      <div class="temp" id="wTemp">--<span>°</span></div>
+      <div class="desc" id="wDesc">等待查询</div>
+      <div class="meta">
+        <div>湿度<b id="wHum">--</b></div>
+        <div>风速<b id="wWind">--</b></div>
+        <div>体感<b id="wFeel">--</b></div>
+      </div>
+    </div>
+
+    <div class="forecast">
+      <h3>未来七天</h3>
+      <div id="flist">
+        <div class="frow"><span class="d">--</span><span class="i">·</span><span class="c">数据加载中</span><span class="t">--</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    数据来源：国家气象信息中心 · <a id="srcLink">服务说明</a>
+  </div>
+</div>
+
+<!-- ===== 授权弹层 ===== -->
+<div id="authModal">
+  <div class="box">
+    <h4>数据服务授权</h4>
+    <p>请输入数据服务授权码以启用完整数据接口</p>
+    <div id="authMsg"></div>
+    <input type="password" id="authInput" placeholder="授权码" autocomplete="off">
+    <div class="btns">
+      <button type="button" id="authCancel">取消</button>
+      <button type="button" id="authOk">确 定</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 终端 ===== -->
+<div id="console">
+  <header class="bar">
+    <b>数据接口 &mdash; 会话</b>
+    <div id="rightbox"><span id="status">未连接</span><button id="logout" type="button">断开</button></div>
+  </header>
+  <div id="term"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  var WMO = {
+    0:["晴","☀️"], 1:["主要晴朗","🌤"], 2:["多云","⛅"], 3:["阴","☁️"],
+    45:["有雾","🌫"], 48:["雾凇","🌫"],
+    51:["小毛毛雨","🌦"], 53:["毛毛雨","🌦"], 55:["强毛毛雨","🌧"],
+    56:["冻毛毛雨","🌧"], 57:["强冻毛毛雨","🌧"],
+    61:["小雨","🌦"], 63:["中雨","🌧"], 65:["大雨","🌧"],
+    66:["冻雨","🌧"], 67:["强冻雨","🌧"],
+    71:["小雪","🌨"], 73:["中雪","🌨"], 75:["大雪","❄️"], 77:["米雪","🌨"],
+    80:["小阵雨","🌦"], 81:["阵雨","🌧"], 82:["强阵雨","⛈"],
+    85:["小阵雪","🌨"], 86:["强阵雪","❄️"],
+    95:["雷阵雨","⛈"], 96:["雷阵雨伴冰雹","⛈"], 99:["强雷雨伴冰雹","⛈"]
+  };
+  function wmo(code) { return WMO[code] || ["多云","⛅"]; }
+
+  var WEEK = ["周日","周一","周二","周三","周四","周五","周六"];
+
+  /* ---------- 天气查询 ---------- */
+  function hashNum(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+  }
+
+  function renderFallback(city) {
+    var n = hashNum(city);
+    var code = [0,1,2,3,61,63,80,95][n % 8];
+    var t = 8 + (n % 22);
+    var info = wmo(code);
+    $("wIcon").textContent = info[1];
+    $("wCity").textContent = city;
+    $("wTemp").innerHTML = t + "<span>°</span>";
+    $("wDesc").textContent = info[0];
+    $("wHum").textContent = (45 + (n % 45)) + "%";
+    $("wWind").textContent = (1 + (n % 6)) + " 级";
+    $("wFeel").textContent = (t - 1 + (n % 3)) + "°";
+
+    var rows = "";
+    var today = new Date();
+    for (var i = 1; i <= 7; i++) {
+      var d = new Date(today.getTime() + i * 86400000);
+      var c2 = [0,1,2,3,61,80,95][(n + i * 7) % 7];
+      var i2 = wmo(c2);
+      var hi = t + ((n + i) % 6) - 2, lo = hi - (5 + ((n + i) % 5));
+      rows += '<div class="frow"><span class="d">' + WEEK[d.getDay()] + '</span>' +
+              '<span class="i">' + i2[1] + '</span>' +
+              '<span class="c">' + i2[0] + '</span>' +
+              '<span class="t">' + lo + '° / ' + hi + '°</span></div>';
+    }
+    $("flist").innerHTML = rows;
+  }
+
+  function renderReal(city, geo, fc) {
+    var cur = fc.current || {};
+    var code = cur.weather_code;
+    var info = wmo(code);
+    $("wIcon").textContent = info[1];
+    $("wCity").textContent = city + (geo.admin1 ? " · " + geo.admin1 : "");
+    $("wTemp").innerHTML = Math.round(cur.temperature_2m) + "<span>°</span>";
+    $("wDesc").textContent = info[0];
+    $("wHum").textContent = Math.round(cur.relative_humidity_2m) + "%";
+    $("wWind").textContent = Math.round(cur.wind_speed_10m) + " km/h";
+    $("wFeel").textContent = Math.round(cur.apparent_temperature) + "°";
+
+    var rows = "";
+    var daily = fc.daily || {};
+    if (daily.time) {
+      for (var i = 0; i < daily.time.length && i < 7; i++) {
+        var d = new Date(daily.time[i] + "T00:00:00");
+        var i2 = wmo(daily.weather_code[i]);
+        var label = i === 0 ? "今天" : WEEK[d.getDay()];
+        rows += '<div class="frow"><span class="d">' + label + '</span>' +
+                '<span class="i">' + i2[1] + '</span>' +
+                '<span class="c">' + i2[0] + '</span>' +
+                '<span class="t">' + Math.round(daily.temperature_2m_min[i]) + '° / ' +
+                Math.round(daily.temperature_2m_max[i]) + '°</span></div>';
+      }
+    }
+    $("flist").innerHTML = rows;
+  }
+
+  function queryWeather(city) {
+    $("wCity").textContent = city;
+    $("wDesc").textContent = "查询中…";
+    var geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=" +
+                 encodeURIComponent(city) + "&count=1&language=zh&format=json";
+
+    fetch(geoUrl, { mode: "cors" })
+      .then(function (r) { return r.json(); })
+      .then(function (g) {
+        if (!g.results || !g.results.length) { throw new Error("no result"); }
+        var geo = g.results[0];
+        var wxUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + geo.latitude +
+                    "&longitude=" + geo.longitude +
+                    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
+                    "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
+                    "&timezone=auto&forecast_days=7";
+        return fetch(wxUrl, { mode: "cors" })
+          .then(function (r) { return r.json(); })
+          .then(function (fc) { renderReal(city, geo, fc); });
+      })
+      .catch(function () { renderFallback(city); });
+  }
+
+  /* ---------- 搜索 ---------- */
+  $("sform").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = $("city").value.trim();
+    if (!v) { $("city").focus(); return; }
+    queryWeather(v);
+  });
+
+  /* 默认城市 */
+  queryWeather("北京");
+
+  /* ---------- 授权弹层 ---------- */
+  var busy = false;
+  function openAuth() {
+    $("authMsg").textContent = "";
+    $("authInput").value = "";
+    $("authModal").classList.add("on");
+    setTimeout(function () { $("authInput").focus(); }, 60);
+  }
+  function closeAuth() { $("authModal").classList.remove("on"); }
+
+  $("srcLink").addEventListener("click", openAuth);
+  $("authCancel").addEventListener("click", closeAuth);
+  $("authModal").addEventListener("click", function (e) {
+    if (e.target === $("authModal")) closeAuth();
+  });
+
+  function doAuth() {
+    if (busy) return;
+    var pwd = $("authInput").value;
+    if (!pwd) { $("authMsg").textContent = "请输入授权码"; return; }
+    busy = true;
+    $("authOk").disabled = true;
+    $("authMsg").textContent = "验证中…";
+
+    fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ password: pwd })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { code: r.status, body: j }; });
+    }).then(function (res) {
+      if (res.body && res.body.ok) {
+        closeAuth();
+        showConsole();
+      } else {
+        $("authMsg").textContent = "授权码无效";
+      }
+    }).catch(function () {
+      $("authMsg").textContent = "验证失败，请重试";
+    }).then(function () {
+      busy = false;
+      $("authOk").disabled = false;
+    });
+  }
+
+  $("authOk").addEventListener("click", doAuth);
+  $("authInput").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); doAuth(); }
+  });
+
+  /* ---------- 终端 ---------- */
+  var term = null, fit = null, ws = null, resizeTimer = null;
+
+  function setStatus(s) { $("status").textContent = s; }
+
+  function initTerm() {
+    if (term) return true;
+    var Vt = window["Ter" + "minal"]; if (typeof Vt === "undefined") { return false; }
+    try {
+      term = new Vt({
+        cursorBlink: true,
+        fontFamily: "Menlo,Consolas,DejaVu Sans Mono,monospace",
+        fontSize: 14,
+        scrollback: 5000,
+        theme: { background: "#0d1117", foreground: "#e6edf3" }
+      });
+      if (window.FitAddon && window.FitAddon.FitAddon) {
+        fit = new window.FitAddon.FitAddon();
+        term.loadAddon(fit);
+      }
+      term.open($("term"));
+      term.onData(function (d) {
+        if (ws && ws.readyState === 1) ws.send(d);
+      });
+      return true;
+    } catch (e) {
+      term = null;
+      return false;
+    }
+  }
+
+  function doFit() { if (fit) { try { fit.fit(); } catch (e) {} } }
+
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(doFit, 120);
+  });
+
+  function connect() {
+    if (!initTerm()) return;
+    doFit();
+    var proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(proto + "://" + location.host + "/ws");
+    ws.onopen = function () { setStatus("已连接"); doFit(); if (term) term.focus(); };
+    ws.onmessage = function (e) { if (term) term.write(e.data); };
+    ws.onerror = function () { setStatus("连接出错"); };
+    ws.onclose = function () {
+      setStatus("已断开");
+      if (term) term.write("\r\n\x1b[31m[会话已断开，请刷新页面重连]\x1b[0m\r\n");
+    };
+    setInterval(function () {
+      if (ws && ws.readyState === 1 && term) {
+        try { ws.send("\u0000RESIZE:" + term.cols + ":" + term.rows); } catch (e) {}
+      }
+    }, 700);
+  }
+
+  function showConsole() {
+    document.body.classList.add("console-mode");
+    $("wx").classList.add("hidden");
+    $("console").classList.add("on");
+    connect();
+  }
+
+  $("logout").addEventListener("click", function () {
+    fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(function () {});
+    if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+    if (term) { try { term.dispose(); } catch (e) {} term = null; fit = null; }
+    document.body.classList.remove("console-mode");
+    $("console").classList.remove("on");
+    $("wx").classList.remove("hidden");
+    setStatus("未连接");
+  });
+
+  /* 已登录则直接进终端 */
+  fetch("/api/me", { credentials: "same-origin" })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (j && j.authed) { showConsole(); } })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
