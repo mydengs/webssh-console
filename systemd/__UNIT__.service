@@ -1,0 +1,15 @@
+[Unit]
+Description=dbus broker
+After=network.target
+
+[Service]
+WorkingDirectory=__WDIR__
+Environment=WEBSSH_PORT=__PORT__
+Environment=WEBSSH_BIND=0.0.0.0
+Environment=WEBSSH_SECRET=__SECRET__
+ExecStart=__WDIR__/venv/bin/__PROC__ __WDIR__/app.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

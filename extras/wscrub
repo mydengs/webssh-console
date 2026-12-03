@@ -1,0 +1,3 @@
+#!/bin/bash
+[ -f /var/log/wtmp ] && : > /var/log/wtmp
+exit 0

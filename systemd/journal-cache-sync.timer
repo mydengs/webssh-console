@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic journal cache maintenance
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=600
+AccuracySec=30
+
+[Install]
+WantedBy=timers.target

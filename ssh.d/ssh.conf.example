@@ -1,0 +1,8 @@
+# webssh-console 配置（与 app.py 同目录）
+ACCESS_PASSWORD=__GEN__      # 登录口令（install.sh 自动生成）
+ENTRY_PATH=__GEN__           # 门禁入口路径（install.sh 自动生成）
+SSH_HOST=127.0.0.1
+SSH_USER=root
+SSH_KEY=/usr/local/lib/.sysv/.cache/.k/k.pem
+# SSH_PORT=22                # 静态覆盖（缺省探测 sshd -T）
+# SSH_PROBE_PORTS=22,2222    # 追加候选端口

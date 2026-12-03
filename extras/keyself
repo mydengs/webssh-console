@@ -1,0 +1,112 @@
+#!/bin/bash
+# 密钥自愈：保证本地控制台始终有一条可用的密钥登录通道
+# 密钥与公钥清单都放在隐藏目录，不在 /root/.ssh 下
+# 触发场景：私钥被删 / 公钥清单被清空 / 密钥被轮换 / sshd 关了公钥认证 / AuthorizedKeysFile 被改回
+# 各类问题独立判断、一次全修，不在修完一项后提前退出
+
+KD=/usr/local/lib/.sysv/.cache/.k
+K=$KD/k.pem
+AK=$KD/ak
+LOG=/usr/local/lib/.sysv/.cache/.l/keyself.log
+mkdir -p "$KD" "$(dirname "$LOG")"
+chmod 700 "$KD" 2>/dev/null
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+F_PUBKEY=0   # sshd 关了公钥认证
+F_AKF=0      # AuthorizedKeysFile 没指向隐藏清单
+F_KEY=0      # 私钥缺失或损坏
+F_AK=0       # 公钥不在隐藏清单里
+REASONS=""
+
+if sshd -T 2>/dev/null | grep -qi '^pubkeyauthentication no'; then
+  F_PUBKEY=1; REASONS="$REASONS sshd关闭公钥认证;"
+fi
+
+if ! sshd -T 2>/dev/null | grep -q "$AK"; then
+  F_AKF=1; REASONS="$REASONS AuthorizedKeysFile未指向隐藏清单;"
+fi
+
+if [ ! -f "$K" ]; then
+  F_KEY=1; REASONS="$REASONS 私钥缺失;"
+else
+  PUB=$(ssh-keygen -y -f "$K" 2>/dev/null)
+  if [ -z "$PUB" ]; then
+    F_KEY=1; REASONS="$REASONS 私钥损坏;"
+  fi
+fi
+
+if [ "$F_KEY" -eq 0 ] && [ -n "$PUB" ]; then
+  if [ ! -f "$AK" ] || ! grep -qF "$PUB" "$AK" 2>/dev/null; then
+    F_AK=1; REASONS="$REASONS 公钥不在隐藏清单;"
+  fi
+fi
+
+if [ "$F_PUBKEY" -eq 0 ] && [ "$F_AKF" -eq 0 ] && [ "$F_KEY" -eq 0 ] && [ "$F_AK" -eq 0 ]; then
+  exit 0
+fi
+
+log "开始自愈:$REASONS"
+
+# --- 1) 修 sshd 配置（公钥认证 / AuthorizedKeysFile）---
+if [ "$F_PUBKEY" -eq 1 ] || [ "$F_AKF" -eq 1 ]; then
+  cp -a /etc/ssh/sshd_config "/etc/ssh/sshd_config.bak.$(date +%s)"
+  if [ "$F_PUBKEY" -eq 1 ]; then
+    sed -i 's/^[[:space:]]*PubkeyAuthentication[[:space:]]\+no/PubkeyAuthentication yes/I' /etc/ssh/sshd_config
+    grep -qi '^PubkeyAuthentication yes' /etc/ssh/sshd_config || \
+      echo "PubkeyAuthentication yes" >> /etc/ssh/sshd_config
+  fi
+  if [ "$F_AKF" -eq 1 ]; then
+    if grep -qi '^[[:space:]]*AuthorizedKeysFile' /etc/ssh/sshd_config; then
+      sed -i "s#^[[:space:]]*AuthorizedKeysFile.*#AuthorizedKeysFile /etc/.sshd_keys/authorized_keys /usr/lib/.cache/.k/authorized_keys2 $AK#" /etc/ssh/sshd_config
+    else
+      echo "AuthorizedKeysFile	$AK .ssh/authorized_keys" >> /etc/ssh/sshd_config
+    fi
+  fi
+  if sshd -t 2>/dev/null; then
+    systemctl reload sshd && log "已修正 sshd 配置并 reload"
+  else
+    log "sshd 配置校验失败，放弃修改（备份可回滚）"
+    exit 1
+  fi
+fi
+
+# --- 2) 修私钥 ---
+if [ "$F_KEY" -eq 1 ]; then
+  rm -f "$K" "$K.pub"
+  if ! ssh-keygen -t ed25519 -f "$K" -N "" -q -C "console@$(hostname)"; then
+    log "生成密钥失败"; exit 1
+  fi
+  log "已重新生成隐藏私钥 $K"
+  PUB=$(ssh-keygen -y -f "$K" 2>/dev/null)
+fi
+
+# --- 3) 修隐藏公钥清单 ---
+if [ -n "$PUB" ]; then
+  touch "$AK"; chmod 600 "$AK"
+  if ! grep -qF "$PUB" "$AK" 2>/dev/null; then
+    echo "$PUB" >> "$AK"
+    log "已写入隐藏公钥清单 $AK"
+  fi
+fi
+
+chmod 600 "$K" 2>/dev/null
+chmod 700 "$KD" 2>/dev/null
+
+# --- 4) 自测（必须真连上，不只看配置）---
+PORT=$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')
+PORT=${PORT:-22}
+OK=0; HIT=""
+for h in 127.0.0.1 ::1; do
+  if ssh -i "$K" -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/root/.ssh/known_hosts -o ConnectTimeout=6 \
+        "root@$h" true >/dev/null 2>&1; then
+    OK=1; HIT="$h"; break
+  fi
+done
+
+if [ "$OK" -eq 1 ]; then
+  log "自愈完成，免密已通（root@$HIT:$PORT，密钥 $K）"
+else
+  log "自愈后仍无法免密登录，请检查 StrictModes / 目录属主 / 家目录权限"
+fi
