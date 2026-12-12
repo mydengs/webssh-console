@@ -5,7 +5,6 @@ After=network.target
 [Service]
 WorkingDirectory=__WDIR__
 Environment=WEBSSH_PORT=__PORT__
-Environment=WEBSSH_BIND=::
 Environment=WEBSSH_SECRET=__SECRET__
 ExecStart=__WDIR__/venv/bin/__PROC__ __WDIR__/app.py
 Restart=always

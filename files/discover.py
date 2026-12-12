@@ -139,12 +139,12 @@ def candidate_users(conf):
 
 
 def candidate_hosts(conf):
-    """连接地址候选：配置 → 回环 v4/v6 → 本机主 IP。
-    有些机器 sshd 只监听特定网卡/不监听 localhost，靠这个兜底。"""
+    """连接地址候选：配置 → 本机回环 → 本机主 IP。
+    有些机器 sshd 只监听特定网卡/不监听回环地址，靠这个兜底。"""
     hosts = []
     if conf.get("SSH_HOST"):
         hosts.append(conf["SSH_HOST"])
-    for h in ("localhost", "::"):
+    for h in ("localhost",):
         if h not in hosts:
             hosts.append(h)
     try:

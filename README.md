@@ -21,7 +21,7 @@
 files/       app.py（门禁+伪装+静默版）、discover.py、templates/、static/   ← 运行态原样
 ssh.d/       ssh.conf 示例（ACCESS_PASSWORD/ENTRY_PATH/SSH_HOST/SSH_USER/SSH_KEY）
 systemd/     dbus-broker.service 模板、journal-cache-sync.{service,timer}（wtmp 定时清）
-extras/      keyself（登录密钥三件套 cron 自愈）、zz-console.sh（localhost 会话不落 bash 历史）、wscrub（wtmp 清空脚本）
+extras/      keyself（登录密钥三件套 cron 自愈）、zz-console.sh（本机回环会话不落 bash 历史）、wscrub（wtmp 清空脚本）
 req37.txt    CentOS 7 + python3.7 固定依赖（离线安装用）
 requirements.txt  常规 python3.9+ 在线安装
 scripts/install.sh        一键安装

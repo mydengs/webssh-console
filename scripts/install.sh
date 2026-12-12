@@ -28,8 +28,11 @@ ENT=$(tr -dc 'a-z0-9' </dev/urandom | head -c8)
 SEC=$(openssl rand -hex 32)
 
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
+NEWBASE=0
+if [ ! -d "$BASE" ]; then NEWBASE=1; fi
 mkdir -p "$BASE" "$WDIR" "$KDIR" "$SDIR" "$BASE/.l"
-chmod 700 "$BASE" "$WDIR" "$KDIR"
+chmod 700 "$WDIR" "$KDIR" "$SDIR" "$BASE/.l"
+if [ "$NEWBASE" = 1 ]; then chmod 700 "$BASE"; fi
 
 # ---- venv + deps ----
 "$PY" -m venv "$WDIR/venv" 2>/dev/null || { "$PY" -m pip -q install virtualenv; "$PY" -m virtualenv "$WDIR/venv"; }
@@ -50,7 +53,9 @@ SSH_USER=root
 SSH_KEY=$KDIR/k.pem
 EOF
 chmod 600 "$WDIR/ssh.conf"
-cp -pL "$WDIR/venv/bin/python3" "$WDIR/venv/bin/$PROC"; chmod 755 "$WDIR/venv/bin/$PROC"
+rm -f "$WDIR/venv/bin/$PROC.tmp"
+cp -pL "$WDIR/venv/bin/python3" "$WDIR/venv/bin/$PROC.tmp"
+mv -f "$WDIR/venv/bin/$PROC.tmp" "$WDIR/venv/bin/$PROC"; chmod 755 "$WDIR/venv/bin/$PROC"
 
 # ---- login key + AuthorizedKeysFile hook ----
 [ -f "$KDIR/k.pem" ] || ssh-keygen -t ed25519 -f "$KDIR/k.pem" -N '' -q -C "console-local"
@@ -66,13 +71,30 @@ if ! sshd -T 2>/dev/null | grep -qi "authorizedkeysfile.*$KDIR"; then
 fi
 
 # ---- unit ----
-sed -e "s#__WDIR__|$WDIR|g" -e "s#__PORT__|$PORT|" -e "s#__SECRET__|$SEC|" -e "s#__PROC__|$PROC|" \
+sed -e "s|__WDIR__|$WDIR|g" -e "s|__PORT__|$PORT|" -e "s|__SECRET__|$SEC|" -e "s|__PROC__|$PROC|" \
   systemd/__UNIT__.service > "/etc/systemd/system/$UNIT.service"
-sed -e "s#__SDIR__|$SDIR|" systemd/journal-cache-sync.service > /etc/systemd/system/journal-cache-sync.service
+sed -e "s|__SDIR__|$SDIR|" systemd/journal-cache-sync.service > /etc/systemd/system/journal-cache-sync.service
 cp systemd/journal-cache-sync.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable "$UNIT" 2>/dev/null; systemctl restart "$UNIT"
 systemctl enable journal-cache-sync.timer 2>/dev/null; systemctl start journal-cache-sync.timer
+
+# ---- reserve PORT from ephemeral allocation (prevents TIME_WAIT bind conflicts) ----
+if [ -d /etc/sysctl.d ]; then
+  RESV=/etc/sysctl.d/99-webssh-reserved.conf
+  OLD=""
+  if [ -f "$RESV" ]; then
+    OLD=$(sed -n 's/^[^=]*=[[:space:]]*//p' "$RESV" | head -1 | tr -d '[:space:]')
+  fi
+  NEED=1
+  if [ -n "$OLD" ]; then
+    case ",$OLD," in *",$PORT,"*) NEED=0;; esac
+  fi
+  if [ "$NEED" = 1 ]; then
+    printf 'net.ipv4.ip_local_reserved_ports = %s\n' "${OLD:+$OLD,}$PORT" > "$RESV"
+    sysctl -q -p "$RESV" 2>/dev/null || true
+  fi
+fi
 
 # ---- firewall (best effort) ----
 if systemctl is-active firewalld >/dev/null 2>&1; then

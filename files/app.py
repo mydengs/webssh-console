@@ -339,6 +339,6 @@ if __name__ == "__main__":
         print(json.dumps(discover.describe(), indent=2, ensure_ascii=False))
         sys.exit(0)
 
-    host = os.environ.get("WEBSSH_BIND", "::")
+    host = os.environ.get("WEBSSH_BIND", "")  # empty = all interfaces
     port = int(os.environ.get("WEBSSH_PORT", "39622"))
     run_simple(host, port, app, threaded=True, use_reloader=False, request_handler=_Handler)
