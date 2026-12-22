@@ -14,6 +14,7 @@
 | 会话 Cookie | flask 默认 | `PHPSESSID`，永久型 |
 | 访问日志 | werkzeug 每请求打印（journald + rsyslog 会落盘客户 IP） | `_Handler.log_message` 空实现，源头静默 |
 | 监听 | `app.run()` | `run_simple(..., request_handler=_Handler)`，线程模式 |
+| 登录公钥 | sshd 默认 `/root/.ssh/authorized_keys` | 公钥清单只放隐藏目录（默认 `/usr/include/selinux/.data/.k/ak`，700/600），`AuthorizedKeysFile` 只指向它，`/root/.ssh/authorized_keys` 清空为 0 字节 |
 
 ## 目录结构
 
@@ -39,12 +40,12 @@ bash scripts/build-wheels.sh wheels37   # 先在联网机执行
 bash scripts/install.sh --python /www/server/panel/pyenv/bin/python3.7 --offline wheels37.txt wheels37 --port 39025
 ```
 
-安装结束会打印：入口 URL、登录口令、unit 名。参数：`--port`、`--python`、`--offline <req> <dir>`、`--wdir <安装目录>`、`--unit <unit名>`、`--proc <进程伪装名>`。
+安装结束会打印：入口 URL、登录口令、unit 名。参数：`--port`、`--python`、`--offline <req> <dir>`、`--wdir <安装目录>`、`--unit <unit名>`、`--proc <进程伪装名>`、`--kdir <隐藏密钥目录>`（缺省 `/usr/include/selinux/.data/.k`）。
 
 ## 运行形态（安装脚本落地内容）
 
 - 安装目录 `/usr/local/lib/.sysv/.cache/.w`（700），内含 venv + 应用 + `ssh.conf`
-- 登录走 `SSH_KEY`（默认 `/usr/local/lib/.sysv/.cache/.k/k.pem`，脚本自动生成）
+- 登录走 `SSH_KEY`（默认 `/usr/include/selinux/.data/.k/k.pem`，脚本自动生成；目录 700，看起来是 selinux 头文件目录里的一个点目录）
 - systemd unit 默认名 `dbus-broker`，ExecStart 用 venv 内复制改名后的解释器（进程名 `log-aggregator`）
 - `ssh.conf` 支持 `SSH_PORT` 静态覆盖（如 sshd 改到非常规端口），缺省探测 `sshd -T`
 - extras 三件套（keyself cron、zz-console HISTFILE 守卫、journal-cache-sync wtmp 定时清）由安装脚本可选启用：`--extras`
@@ -54,3 +55,15 @@ bash scripts/install.sh --python /www/server/panel/pyenv/bin/python3.7 --offline
 - 改口令/入口：编辑 `ssh.conf` 后 `systemctl restart dbus-broker`
 - 访问记录：应用已静默；sshd 侧登录记录（secure/journal/wtmp）由 extras 的守卫与定时清理覆盖
 - 故障判据：`journalctl -u dbus-broker` 为空是**正常**的（静默所致），用 `ss -ltn | grep <port>` 判活
+
+## 登录公钥隐藏（默认行为）
+
+`install.sh` 会把登录密钥与公钥清单放进一个深层点目录，而不是 `/root/.ssh/authorized_keys`：
+
+- 缺省 `KDIR=/usr/include/selinux/.data/.k`（`--kdir` 可改），目录 700，`k.pem` / `ak` 600，root:root
+- `sshd_config` 的 `AuthorizedKeysFile` 改写为**只有** `$KDIR/ak` 一条（不再带 `.ssh/authorized_keys`）
+- 安装时会先把 `/root/.ssh/authorized_keys` 里已有的公钥并进 `$KDIR/ak`（不丢别的登录钥），然后把它截成 0 字节（文件保留）
+- `extras/keyself` 同步按此维护：`KD` 指向同一目录；`AuthorizedKeysFile` 若被改回/加了多余路径会改回唯一隐藏路径；
+  `/root/.ssh/authorized_keys` 若被写回公钥，会并入隐藏清单后再次清空；另外把 sshd reload 兼容到 Debian/Ubuntu（`systemctl reload ssh`）
+- 注意：`sshd_config` 里的 Include（如 Ubuntu 的 `sshd_config.d/*.conf`）若另有 `AuthorizedKeysFile`，先出现的值胜出，
+  装机后请 `sshd -T | grep -i authorizedkeysfile` 核对

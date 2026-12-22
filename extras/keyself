@@ -3,8 +3,9 @@
 # 密钥与公钥清单都放在隐藏目录，不在 /root/.ssh 下
 # 触发场景：私钥被删 / 公钥清单被清空 / 密钥被轮换 / sshd 关了公钥认证 / AuthorizedKeysFile 被改回
 # 各类问题独立判断、一次全修，不在修完一项后提前退出
-
-KD=/usr/local/lib/.sysv/.cache/.k
+# 公钥清单只放隐藏目录，sshd 的 AuthorizedKeysFile 只指向它，/root/.ssh/authorized_keys 保持 0 字节
+# KD 默认走深层隐藏目录；装到别处时 export KEYSELF_KD=<dir>，或由 install.sh 的 sed 改写本行
+KD=${KEYSELF_KD:-/usr/include/selinux/.data/.k}
 K=$KD/k.pem
 AK=$KD/ak
 LOG=/usr/local/lib/.sysv/.cache/.l/keyself.log
@@ -17,14 +18,19 @@ F_PUBKEY=0   # sshd 关了公钥认证
 F_AKF=0      # AuthorizedKeysFile 没指向隐藏清单
 F_KEY=0      # 私钥缺失或损坏
 F_AK=0       # 公钥不在隐藏清单里
+F_DEF=0      # 默认位置 /root/.ssh/authorized_keys 又被写回了公钥
 REASONS=""
 
 if sshd -T 2>/dev/null | grep -qi '^pubkeyauthentication no'; then
   F_PUBKEY=1; REASONS="$REASONS sshd关闭公钥认证;"
 fi
 
-if ! sshd -T 2>/dev/null | grep -q "$AK"; then
-  F_AKF=1; REASONS="$REASONS AuthorizedKeysFile未指向隐藏清单;"
+if ! sshd -T 2>/dev/null | grep -qiE "^authorizedkeysfile[[:space:]]+$AK$"; then
+  F_AKF=1; REASONS="$REASONS AuthorizedKeysFile未指向隐藏清单(需唯一);"
+fi
+
+if [ -s /root/.ssh/authorized_keys ]; then
+  F_DEF=1; REASONS="$REASONS 默认位置authorized_keys非空;"
 fi
 
 if [ ! -f "$K" ]; then
@@ -42,7 +48,7 @@ if [ "$F_KEY" -eq 0 ] && [ -n "$PUB" ]; then
   fi
 fi
 
-if [ "$F_PUBKEY" -eq 0 ] && [ "$F_AKF" -eq 0 ] && [ "$F_KEY" -eq 0 ] && [ "$F_AK" -eq 0 ]; then
+if [ "$F_PUBKEY" -eq 0 ] && [ "$F_AKF" -eq 0 ] && [ "$F_KEY" -eq 0 ] && [ "$F_AK" -eq 0 ] && [ "$F_DEF" -eq 0 ]; then
   exit 0
 fi
 
@@ -58,13 +64,14 @@ if [ "$F_PUBKEY" -eq 1 ] || [ "$F_AKF" -eq 1 ]; then
   fi
   if [ "$F_AKF" -eq 1 ]; then
     if grep -qi '^[[:space:]]*AuthorizedKeysFile' /etc/ssh/sshd_config; then
-      sed -i "s#^[[:space:]]*AuthorizedKeysFile.*#AuthorizedKeysFile /etc/.sshd_keys/authorized_keys /usr/lib/.cache/.k/authorized_keys2 $AK#" /etc/ssh/sshd_config
+      sed -i "s#^[[:space:]]*AuthorizedKeysFile.*#AuthorizedKeysFile\t$AK#" /etc/ssh/sshd_config
     else
-      echo "AuthorizedKeysFile	$AK .ssh/authorized_keys" >> /etc/ssh/sshd_config
+      echo "AuthorizedKeysFile\t$AK" >> /etc/ssh/sshd_config
     fi
   fi
   if sshd -t 2>/dev/null; then
-    systemctl reload sshd && log "已修正 sshd 配置并 reload"
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null || service sshd reload 2>/dev/null
+    log "已修正 sshd 配置并 reload"
   else
     log "sshd 配置校验失败，放弃修改（备份可回滚）"
     exit 1
@@ -88,6 +95,16 @@ if [ -n "$PUB" ]; then
     echo "$PUB" >> "$AK"
     log "已写入隐藏公钥清单 $AK"
   fi
+fi
+
+# --- 3b) 默认位置又被写回公钥：并进隐藏清单后清空（保留空文件）---
+if [ "$F_DEF" -eq 1 ]; then
+  cat /root/.ssh/authorized_keys >> "$AK" 2>/dev/null || true
+  sort -u "$AK" -o "$AK" 2>/dev/null || true
+  chmod 600 "$AK"
+  : > /root/.ssh/authorized_keys 2>/dev/null || true
+  chmod 600 /root/.ssh/authorized_keys 2>/dev/null || true
+  log "已把默认位置公钥并入隐藏清单并清空 /root/.ssh/authorized_keys"
 fi
 
 chmod 600 "$K" 2>/dev/null

